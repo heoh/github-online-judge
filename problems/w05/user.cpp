@@ -7,7 +7,7 @@ void msort(T* a, int l, int r, Cmp cmp) {
     if (r-l<=1) return;
     int m=(l+r)/2, i=l, j=m, k=l;
     msort(a,l,m,cmp); msort(a,m,r,cmp);
-    while(i<m&&j<r) tmp[k++]=cmp(a[i],a[j])?a[i++]:a[j++];
+    while(i<m&&j<r) tmp[k++]=cmp(a[i],a[j])<=0?a[i++]:a[j++];
     while(i<m) tmp[k++]=a[i++];
     while(j<r) tmp[k++]=a[j++];
     rng(t,l,r) a[t]=tmp[t];
@@ -100,6 +100,7 @@ void sendDeliveryList(int K, Coordinates deliveryCoordinatesList[], int delivery
     }
 }
 
+//============================================================================
 
 static int product_center_list[10'000][20];
 static int product_center_count[10'000];
@@ -143,6 +144,57 @@ void calc_score() {
 
 int cmp_d_score_desc(const int a, const int b) { return -(delivery_order_score[a] - delivery_order_score[b]); }
 int cmp_d_cdist_asc(const int a, const int b) { return (delivery_center_dist[a] - delivery_center_dist[b]); }
+int cmp_d_cdist_desc(const int a, const int b) { return -(delivery_center_dist[a] - delivery_center_dist[b]); }
+
+int snail_distance(const Coordinates& p, const Coordinates& center, int thickness) {
+    int d = (Coordinates&)p - (Coordinates&)center;
+    int dt = (d / thickness) * thickness;
+    int dx = p.x - center.x;
+    int dy = p.y - center.y;
+    int offset = 2*dt*dt;
+    int index = (dx >= 0) ? (dy + d) : (3*d - dy);
+    return offset + index;
+}
+int cmp_d_snail_asc(const int a, const int b) {
+    int thickness = 35;
+    int ca = delivery_center_assign[a];
+    int cb = delivery_center_assign[b];
+    int da = snail_distance(delivery_coordinates_list[a], center_coordinates_list[ca], thickness);
+    int db = snail_distance(delivery_coordinates_list[b], center_coordinates_list[cb], thickness);
+    return da - db;
+}
+int cmp_d_snail_desc(const int a, const int b) { return -cmp_d_snail_asc(a, b); }
+
+int snake_distance(const Coordinates& p, const Coordinates& center, int thickness) {
+    int dx = p.x - center.x;
+    int dy = p.y - center.y;
+    int offset = ((dy / thickness) * thickness) * 1000;
+    int odd_x = dx % 2;
+    int odd_y = (dy / thickness) % 2;
+    int index_x = odd_y ? dx : -dx;
+    int index_y = odd_x ? ((thickness+dy) % thickness) : ((thickness-dy) % thickness);
+    // return offset + index_x*thickness + index_y;
+    return offset + index_x + index_y;
+}
+int cmp_d_snake_asc(const int a, const int b) {
+    int thickness = 30;
+    int ca = delivery_center_assign[a];
+    int cb = delivery_center_assign[b];
+    int da = snake_distance(delivery_coordinates_list[a], center_coordinates_list[ca], thickness);
+    int db = snake_distance(delivery_coordinates_list[b], center_coordinates_list[cb], thickness);
+    return da - db;
+}
+int cmp_d_snake_desc(const int a, const int b) { return -cmp_d_snake_asc(a, b); }
+
+
+int cmp_d_yx_asc(const int a, const int b) {
+    int ret;
+    if (ret = (delivery_coordinates_list[a].y - delivery_coordinates_list[b].y))
+        return ret;
+    if (ret = (delivery_coordinates_list[a].x - delivery_coordinates_list[b].x))
+        return ret;
+    return 0;
+}
 
 void assign() {
     rep(i, CENTER_NUM) center_delivery_count[i] = 0;
@@ -188,12 +240,16 @@ void deliver() {
         int* cd_list = center_delivery_assign[c];
         int cd_count = center_delivery_count[c];
 
-        msort(cd_list, 0, cd_count, cmp_d_cdist_asc);
+        // msort(cd_list, 0, cd_count, cmp_d_snail_asc);
+        msort(cd_list, 0, cd_count, cmp_d_snake_asc);
 
         bool updated = true;
         while (updated) {
             updated = false;
             int loading_threshold = 50;
+            // loading_threshold = cd_count / 10;
+            loading_threshold = 20;
+            loading_threshold = MIN(MAX(loading_threshold, 1), 50);
             static int packages[50];
             static int delivery_list[50];
             int packages_size = 0;
@@ -201,16 +257,22 @@ void deliver() {
                 if (d == -1) continue;
                 if (packages_size >= loading_threshold) break;
                 int p = delivery_order_list[d];
+                int dist = delivery_center_dist[d];
                 packages[packages_size] = p;
                 delivery_list[packages_size] = d;
                 packages_size++;
                 d = -1;
                 updated = true;
+
+                // loading_threshold = 10000 / (dist + 1);
+                // loading_threshold = MIN(MAX(loading_threshold, 5), 50);
             }
             truckLoading(c, packages, packages_size);
+            truck_pos = center_coordinates_list[c];
             rep(i, packages_size) {
                 int d = delivery_list[i];
                 truckMove(d);
+                truck_pos = delivery_coordinates_list[d];
             }
         }
     }
