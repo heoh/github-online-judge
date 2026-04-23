@@ -248,7 +248,7 @@ void deliver() {
             updated = false;
             int loading_threshold = 50;
             // loading_threshold = cd_count / 10;
-            loading_threshold = 20;
+            loading_threshold = 40;
             loading_threshold = MIN(MAX(loading_threshold, 1), 50);
             static int packages[50];
             static int delivery_list[50];
@@ -270,9 +270,25 @@ void deliver() {
             truckLoading(c, packages, packages_size);
             truck_pos = center_coordinates_list[c];
             rep(i, packages_size) {
+                int best_i = i;
+                int best_dist = 0x7fffffff;
+                rng(j, i, packages_size) {
+                    Coordinates d_pos = delivery_coordinates_list[delivery_list[j]];
+                    int dist = truck_pos - d_pos;
+                    if (dist < best_dist) {
+                        best_dist = dist;
+                        best_i = j;
+                    }
+                }
+                if (best_i != i) {
+                    int tmp = delivery_list[i];
+                    delivery_list[i] = delivery_list[best_i];
+                    delivery_list[best_i] = tmp;
+                }
                 int d = delivery_list[i];
+                Coordinates d_pos = delivery_coordinates_list[d];
                 truckMove(d);
-                truck_pos = delivery_coordinates_list[d];
+                truck_pos = d_pos;
             }
         }
     }
