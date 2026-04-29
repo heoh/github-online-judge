@@ -69,6 +69,11 @@ void init() {
 	target.shape = -1;
 
 	for (int id = 0; id < MAX_GERM; id++) {
+		germs[id].size = -1;
+		germs[id].color = -1;
+		germs[id].direction = -1;
+		germs[id].degree = 0;
+		germs[id].shape = -1;
 		germs_similarity[id] = -1;
 		germs_matched[id] = -1;
 	}
@@ -150,55 +155,79 @@ bool find_target(int offset) {
 }
 
 void match_remainings() {
+	static int prev_similarity[MAX_GERM];
 	int coreIndex = 0;
-	int coreIndexOffset = 0;
+
 	for (int id = 0; id < MAX_GERM; id++) {
 		if (germs_matched[id] != -1) continue;
-		if (germs[id].color != target.color) continue;
-
-		match(coreIndex, id);			// direction_x0
-		rotate(coreIndex, id, 180);
-		germs[id].degree = (germs[id].degree + 180) % 360;
-		match(coreIndex, id);			// direction_x1
-		gGpuBufferIndex[coreIndex] += 5;
-		coreIndex = (coreIndex + 1) % MAX_CORE;
-		if (coreIndex == 0) coreIndexOffset += 3 + 3;
+		if (germs[id].color != target.color)
+			germs_matched[id] = 0;
 	}
 
-	gpu_process(gGpuBuffer);
+	gpu_clear();
 
 	coreIndex = 0;
-	coreIndexOffset = 0;
 	for (int id = 0; id < MAX_GERM; id++) {
 		if (germs_matched[id] != -1) continue;
-		if (germs[id].color != target.color) continue;
 
-		int direction_x0 = gGpuBuffer[coreIndex][coreIndexOffset + 2];
-		int direction_x1 = gGpuBuffer[coreIndex][coreIndexOffset + 3 + 2];
+		match(coreIndex, id);	// direction_x0
+		gGpuBufferIndex[coreIndex] += 3;
+		coreIndex = (coreIndex + 1) % MAX_CORE;
+	}
+
+	gpu_read();
+
+	for (int id = 0; id < MAX_GERM; id++) {
+		if (germs_matched[id] != -1) continue;
+
+		prev_similarity[id] = germs_similarity[id];	// direction_x0
+
+		int actualSimilarity = germs_similarity[id];
+		int similarity = 0;
+		similarity += ABS(target.size - germs[id].size);
+		similarity += 180;  // max direction_error
+
+		if (actualSimilarity > similarity)
+			germs_matched[id] = 0;
+	}
+
+	gpu_clear();
+
+	coreIndex = 0;
+	for (int id = 0; id < MAX_GERM; id++) {
+		if (germs_matched[id] != -1) continue;
+
+		rotate(coreIndex, id, 180);
+		germs[id].degree = (germs[id].degree + 180) % 360;
+		match(coreIndex, id);	// direction_x1
+		gGpuBufferIndex[coreIndex] += 3;
+		coreIndex = (coreIndex + 1) % MAX_CORE;
+	}
+
+	gpu_read();
+
+	coreIndex = 0;
+	for (int id = 0; id < MAX_GERM; id++) {
+		if (germs_matched[id] != -1) continue;
+
+		int direction_x0 = prev_similarity[id];
+		int direction_x1 = germs_similarity[id];
+
 		int direction_dx = direction_x1 - direction_x0;
 		int direction_error = (180 - direction_dx) / 2;
 		germs[id].direction = direction_error;
 
-		int actualSimilarity = gGpuBuffer[coreIndex][coreIndexOffset + 3 + 2];
-
+		int actualSimilarity = germs_similarity[id];
 		int similarity = 0;
 		// similarity += ABS(target.shape - germs[id].shape);
 		similarity += ABS(target.size - germs[id].size);
 		int direction = ABS(target.direction - (germs[id].direction + germs[id].degree)) % 360;
 		similarity += (direction < 180) ? direction : 360 - direction;
 
-		if (actualSimilarity == similarity) {
-			target.color = germs[id].color;
-			germs_matched[id] = 1;
-		}
-		else {
-			germs_matched[id] = 0;
-		}
+		germs_matched[id] = (actualSimilarity == similarity);
 
 		coreIndex = (coreIndex + 1) % MAX_CORE;
-		if (coreIndex == 0) coreIndexOffset += 3 + 3;
 	}
-
 }
 
 void submit_answer() {
